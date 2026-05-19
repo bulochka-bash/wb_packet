@@ -88,6 +88,7 @@
     <Compile Include="Properties\Resources.Designer.cs">
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
+      <DesignTime>True</DesignTime>
     </Compile>
     <None Include="packages.config" />
     <None Include="Properties\Settings.settings">
@@ -102,6 +103,27 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\themeImage.jpg" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\themeImage1.jpg" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\phon.jpg" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\turbo.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\closedEye.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\openEye.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\phon2.jpg" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

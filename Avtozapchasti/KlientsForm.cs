@@ -1,29 +1,24 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
 using System.Data;
 using System.Data.SqlClient;
 using System.Drawing;
-using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement.StartPanel;
 
 namespace Avtozapchasti
 {
     public partial class KlientsForm : Form
     {
-        DB db = new DB();
-        SqlDataAdapter adapter = new SqlDataAdapter();
-        System.Data.DataTable dtable = new System.Data.DataTable();
-        int selectedRowIndex = 0;
-        string zapchastCost;
-        int zakazCostAll;
-        int zakazCountAll;
-        int clientId;
-        
+
+        int productID;
+        int clientID;
+        double productCost;
+        double orderCost;
+        int selectedProductCount;
+
+        int firstItemPostionX = 620;
+        int lastItemPostionX = 850;
+        int selectedTabIndex = 0;
         public KlientsForm()
         {
             InitializeComponent();
@@ -35,25 +30,75 @@ namespace Avtozapchasti
         }
         public void GetKlientId(int id)
         {
-            clientId = id;
+            clientID = id;
         }
         private void LoadData()
         {
-            SqlCommand command = new SqlCommand("Select * From Запчасти", db.GetConnection());
-            adapter.SelectCommand = command;
-            dtable.Rows.Clear();
-            dtable.Columns.Clear();
-            adapter.Fill(dtable);
-            db.OpenConnection();
-            this.dataGridView1.DataSource = dtable;
-            db.CloseConnection();
+            try
+            {
+                using (SqlCommand command = new SqlCommand($"select Запчасти.*,Склад.Количество,Склад.Цена\r\nfrom Запчасти join Склад\r\non Запчасти.ID_Запчасти = Склад.ID_Запчасти", DB.GetConnection()))
+                {
+                    DB.OpenConnection();
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        using (System.Data.DataTable dtable = new System.Data.DataTable())
+                        {
+                            dtable.Load(reader);
+                            this.dataGridView1.Columns.Clear();
+                            this.dataGridView1.DataSource = dtable;
+                            LoadClientOrders();
+                        }
+
+                    }
+
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                DB.CloseConnection();
+            }
+
+        }
+        private void LoadClientOrders()
+        {
+            using (SqlCommand command = new SqlCommand("select ID_Заказа,Запчасти.Название , Клиенты.Фамилия + ' ' +Клиенты.Имя+ ' '+Клиенты.Отчество as Клиент,Сотрудники.Фамилия + ' ' +Сотрудники.Имя+ ' '+Сотрудники.Отчество as Сотрудник,Заказы.Сумма \r\n" +
+                "from Заказы join Запчасти\r\non Заказы.ID_Запчасти = Запчасти.ID_Запчасти\r\njoin Клиенты\r\non Клиенты.ID_Клиента = Заказы.ID_Клиента \r\n" +
+                "join Сотрудники\r\non Сотрудники.ID_Сотрудника = Заказы.ID_Сотрудника\r\nWhere Клиенты.ID_Клиента = @clientID ", DB.GetConnection()))
+            {
+                command.Parameters.Add("@clientID",SqlDbType.Int).Value = Convert.ToInt32(clientID);
+                DB.OpenConnection();
+                using (SqlDataReader reader = command.ExecuteReader())
+                {
+                    using (System.Data.DataTable dtable = new System.Data.DataTable())
+                    {
+                        dtable.Load(reader);
+                        this.myOrdersDataGrid.Columns.Clear();
+                        this.myOrdersDataGrid.DataSource = dtable;
+                    }
+
+                }
+
+            }
         }
         private void dataGridView1_CellClick(object sender, DataGridViewCellEventArgs e)
         {
             try
             {
-                selectedRowIndex = Convert.ToInt32(dataGridView1.CurrentRow.Cells[0].Value);
-                SetValuesInLabels();
+                var row = e.RowIndex;
+                productID = Convert.ToInt32(dataGridView1["ID_Запчасти", row].Value);
+                var name = dataGridView1["Название", row].Value.ToString();
+                var count = dataGridView1["Количество", row].Value.ToString();
+                productCost = Convert.ToDouble(dataGridView1["Цена", row].Value);
+
+                zakazId.Text = "ID_Запчасти: " + productID.ToString();
+                zakazName.Text = "Запчасть: " + name;
+                zakazCost.Text = "Цена: " + productCost.ToString() + " ₽";
+                zakazCount.Text = "Количество на складе: " + count;
+
             }
             catch (Exception ex)
             {
@@ -61,159 +106,99 @@ namespace Avtozapchasti
             }
 
         }
-        private void SetValuesInLabels()
+        private double GetOrderCost()
         {
-            try
-            {
-                using (SqlCommand command = new SqlCommand($"Select * From Запчасти Where ID_Запчасти = {selectedRowIndex}", db.GetConnection()))
-                {
-                    db.OpenConnection();
-                    using (SqlDataReader reader = command.ExecuteReader())
-                    {
-                        if (reader.HasRows)
-                        {
-                            while (reader.Read())
-                            {
-                                zakazId.Text = "ID: "+reader.GetValue(0).ToString();
-                                zakazName.Text = "Название: "+reader.GetString(1);
-                                GetZapchastInfo(selectedRowIndex);
-                            }
-                        }
-                        else
-                        {
-                            MessageBox.Show("Не найдено данных", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                    }
-                    db.CloseConnection();
-
-                }
-
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка ", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            return productCost * selectedProductCount;
         }
-        private void CreateZakaz(object sender, EventArgs e)
-        {
-            try
-            {
-                if(selectedRowIndex == 0)
-                {
-                    MessageBox.Show("Выберите запчасть", "Ошибка ", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-                SqlCommand command = new SqlCommand(
-                "INSERT INTO Заказы (ID_Запчасти, ID_Клиента, Сумма) " +
-                "VALUES (@ID_Запчасти, @ID_Клиента, @Сумма)", db.GetConnection());
-
-                command.Parameters.Add("@ID_Запчасти", SqlDbType.Int).Value = selectedRowIndex;
-                command.Parameters.Add("@ID_Клиента", SqlDbType.Int).Value = clientId;
-                command.Parameters.Add("@Сумма", SqlDbType.Int).Value = GetZakazSumm();
-                db.OpenConnection();
-                SqlDataReader sqlReader = command.ExecuteReader();
-                db.CloseConnection();
-                MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                UpdateSklad();
-                SetValuesInLabels();
-            }
-            catch(Exception ex) 
-            {
-                MessageBox.Show(ex.Message, "Ошибка ", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-        private int GetZakazSumm()
-        {
-            return zakazCostAll * Convert.ToInt32(zakazCountToBuy.Text);
-        }
-        
         private void UpdateSklad()
         {
-            SqlCommand command = new SqlCommand($"Update Склад Set  Количество=@Количество WHERE ID_Запчасти = {selectedRowIndex.ToString()} ", db.GetConnection());
-
-            command.Parameters.Add("@Количество", SqlDbType.Int).Value = GetSkladCountAfterBuy();
-            db.OpenConnection();
-            SqlDataReader sqlReader = command.ExecuteReader();
-            db.CloseConnection();
-            MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            using (SqlCommand cm = new SqlCommand($"UPDATE Склад SET Количество = Количество - {selectedProductCount} WHERE ID_Запчасти = {productID}",DB.GetConnection()))
+            {
+                int changedRows = cm.ExecuteNonQuery();
+            }
         }
-        private int GetSkladCountAfterBuy()
+        private void CreateZakazBtn_Click(object sender, EventArgs e)
         {
-            int skladZapchastCount = 0;
             try
             {
-                using (SqlCommand command = new SqlCommand($"Select Количество From Склад Where ID_Запчасти = {selectedRowIndex}", db.GetConnection()))
+                selectedProductCount = Convert.ToInt32(orderCountToBuy.Text);
+                using (SqlCommand cmd = new SqlCommand("INSERT INTO Заказы (ID_Запчасти,ID_Клиента,ID_Сотрудника,Сумма) VALUES (@productID,@clientID,null,@orderCost)",DB.GetConnection()))
                 {
-                    db.OpenConnection();
-                    using (SqlDataReader reader = command.ExecuteReader())
+                    cmd.Parameters.Add("@productID", SqlDbType.Int).Value = productID;
+                    cmd.Parameters.Add("@clientID", SqlDbType.Int).Value = clientID;
+                    cmd.Parameters.Add("@orderCost", SqlDbType.Decimal).Value = GetOrderCost();
+                    DB.OpenConnection();
+                    UpdateSklad();
+                    int changedRows = cmd.ExecuteNonQuery();
+                    if (changedRows > 0)
                     {
-                        if (reader.HasRows)
-                        {
-                            while (reader.Read())
-                            {
-                                skladZapchastCount = reader.GetInt32(0) - Convert.ToInt32(zakazCountToBuy.Text);
-                                if (skladZapchastCount < 0)
-                                {
-                                    skladZapchastCount = reader.GetInt32(0);
-                                    MessageBox.Show("Нельзя купить больше чем есть на складе");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            MessageBox.Show("Не найдено данных", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
+                        MessageBox.Show("Заказ оформлен", "Оформление заказа", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        LoadData();
                     }
-                    db.CloseConnection() ;
+                    else
+                    {
+                        MessageBox.Show("Произошла ошибка", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
 
+                    DB.CloseConnection();
                 }
 
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Ошибка ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                var message = ex.Message;
+                if (message.Contains("CHECK"))
+                {
+                    MessageBox.Show("Нельзя купить товаров больше чем есть на складе", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    MessageBox.Show(message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            finally
+            {
+                DB.CloseConnection();
+            }
+
+        }
+
+        private void ExitButton_Click(object sender, EventArgs e)
+        {
+            Authorization autorization = new Authorization();
+            autorization.Show();
+            this.Hide();
+        }
+
+        private void tabControl1_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            selectedTabIndex = tabControl1.SelectedIndex;
+            SeparatorAnimation();
+        }
+        async private void SeparatorAnimation()
+        {
+            var Xposition = separatorLine.Location.X;
+            var Yposition = separatorLine.Location.Y;
+            var t =26;
+            if (selectedTabIndex == 1)
+            {
+                while (Xposition < lastItemPostionX)
+                {
+                    Xposition += t;
+                    separatorLine.Location = new Point(Xposition, Yposition);
+                    await Task.Delay(TimeSpan.FromMilliseconds(0.5));
+                }
+            }
+            else if (selectedTabIndex == 0) 
+            {
+                while (Xposition > firstItemPostionX)
+                {
+                    Xposition -= t;
+                    separatorLine.Location = new Point(Xposition, Yposition);
+                    await Task.Delay(TimeSpan.FromMilliseconds(0.5));
+                }
             }
             
-            return skladZapchastCount;
-        }
-        private void GetZapchastInfo(int zapchastId)
-        {
-            try
-            {
-                using (SqlCommand command = new SqlCommand($"Select Количество,Цена From Склад Where ID_Запчасти = {zapchastId}", db.GetConnection()))
-                {
-                    using (SqlDataReader reader = command.ExecuteReader())
-                    {
-                        if (reader.HasRows)
-                        {
-                            while (reader.Read())
-                            {
-                                
-                                zakazCountAll = reader.GetInt32(0);
-                                zakazCostAll = reader.GetInt32(1);
-                                zakazCount.Text = "Количество на складе: " + reader.GetValue(0).ToString();
-                                zakazCost.Text = "Цена: " + reader.GetValue(1).ToString();
-                               
-                            }
-                        }
-                        else
-                        {
-                            MessageBox.Show("Не найдено данных", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                    }
-
-                }
-
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка ", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        private void KlientsForm_Load(object sender, EventArgs e)
-        {
-
         }
     }
 }

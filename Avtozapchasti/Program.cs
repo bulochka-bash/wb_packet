@@ -16,7 +16,7 @@ namespace Avtozapchasti
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new ShowTables());
+            Application.Run(new KlientsForm());
         }
     }
 }

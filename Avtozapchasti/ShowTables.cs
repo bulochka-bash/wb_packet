@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Excel = Microsoft.Office.Interop.Excel;
 using Microsoft.Office.Interop.Excel;
+using System.Drawing.Printing;
 
 namespace Avtozapchasti
 {
@@ -13,22 +14,22 @@ namespace Avtozapchasti
     {
         int selectedRowIndex;
         string selectedTable;
-
-        DB db = new DB();
-        SqlDataAdapter adapter = new SqlDataAdapter();
-        System.Data.DataTable dtable = new System.Data.DataTable();
+        bool isHaveChanges = false;
+        bool isBeginEditCell = false;
+        System.Data.DataTable _dataTableCopy = new System.Data.DataTable();
+        Bitmap bmp;
         string idColumnName;
 
         int i = 0;
 
         List<string> rowList = new List<string>();
-        bool allowTabChange = false;
         public ShowTables()
         {
             InitializeComponent();
         }
         public void SetUserName(string name, string dolj)
         {
+            Console.WriteLine("gay" + name);
             UserNameLabel.Text = "Здравствуйте " + dolj + "," + name;
         }
 
@@ -44,9 +45,6 @@ namespace Avtozapchasti
                     сотрудникиToolStripMenuItem.Enabled = false;
                     заказыToolStripMenuItem.Enabled = false;
                     клиентыToolStripMenuItem.Enabled = false;
-                    tabControl1.TabPages.RemoveAt(0);
-                    tabControl1.TabPages.RemoveAt(1);
-                    tabControl1.TabPages.RemoveAt(1);
                     break;
             }
 
@@ -56,243 +54,160 @@ namespace Avtozapchasti
         {
             var clickedTable = (ToolStripMenuItem)sender;
             selectedTable = clickedTable.Text;
-            SqlCommand command = new SqlCommand($"Select * From {selectedTable}", db.GetConnection());
-            adapter.SelectCommand = command;
-            dtable.Rows.Clear();
-            dtable.Columns.Clear();
-            adapter.Fill(dtable);
-            db.OpenConnection();
-            this.dataGridView1.DataSource = dtable;
-            db.CloseConnection();
-            idColumnName = dataGridView1.Columns[0].Name;
-            ChangeTabPage();
+            using (SqlCommand command = new SqlCommand($"Select * From {selectedTable}", DB.GetConnection()))
+            {
+                DB.OpenConnection();
+                using (SqlDataReader reader = command.ExecuteReader())
+                {
+                    using (System.Data.DataTable dtable = new System.Data.DataTable())
+                    {
+                        dtable.Load(reader);
+                        CopyDataTable(dtable);
+                        this.dataGridView1.DataSource = dtable;
+                        idColumnName = dataGridView1.Columns[0].Name;
+                    }
+
+                }
+
+            }
+
 
         }
-        private void AddBtn_Click(object sender, EventArgs e)
+        private void CopyDataTable(System.Data.DataTable dt)
+        {
+            _dataTableCopy = dt.Copy();
+        }
+
+        private void SaveChanges_Btn_Click(object sender, EventArgs e)
+        {
+            if (SaveButtonConfirm())
+            {
+                SaveChanges();
+            }
+        }
+        private void ChangeIsChange(bool isChange)
+        {
+            isHaveChanges = isChange;
+            if (isChange)
+            {
+                if (!cancelChangesBtn.Enabled)
+                {
+                    cancelChangesBtn.Enabled = true;
+                }
+                if (!savaChangesBtn.Enabled)
+                {
+                    savaChangesBtn.Enabled = true;
+                }
+            }
+            else
+            {
+                cancelChangesBtn.Enabled = false;
+                savaChangesBtn.Enabled = false;
+            }
+        }
+        private void SaveChanges()
         {
             try
             {
-                if (selectedTable == "Сотрудники")
-                {
-                    SqlCommand command = new SqlCommand(
-    "INSERT INTO Сотрудники (Фамилия, Имя, Отчество, Телефон, Зарплата,Должность, Email, Логин, Пароль) " +
-    "VALUES (@Фамилия, @Имя, @Отчество, @Телефон, @Зарплата,@Должность, @Почта, @Логин, @Пароль)", db.GetConnection());
 
-                    command.Parameters.Add("@Фамилия", SqlDbType.NVarChar).Value = Convert.ToString(empLastName.Text);
-                    command.Parameters.Add("@Имя", SqlDbType.NVarChar).Value = Convert.ToString(empName.Text);
-                    command.Parameters.Add("@Отчество", SqlDbType.NVarChar).Value = Convert.ToString(empFirstName.Text);
-                    command.Parameters.Add("@Телефон", SqlDbType.NVarChar).Value = Convert.ToString(empPhone.Text);
-                    command.Parameters.Add("@Зарплата", SqlDbType.Int).Value = Convert.ToInt32(empSalary.Text);
-                    command.Parameters.Add("@Должность", SqlDbType.NVarChar).Value = Convert.ToString(empDolj.Text);
-                    command.Parameters.Add("@Почта", SqlDbType.NVarChar).Value = Convert.ToString(empEmail.Text);
-                    command.Parameters.Add("@Логин", SqlDbType.NVarChar).Value = Convert.ToString(empLog.Text);
-                    command.Parameters.Add("@Пароль", SqlDbType.NVarChar).Value = Convert.ToString(empPass.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Склад")
+                DB.OpenConnection();
+                System.Data.DataTable dataTable = new System.Data.DataTable();
+                dataTable = dataGridView1.DataSource as System.Data.DataTable;
+                CopyDataTable(dataTable);
+                using (SqlDataAdapter adapter = new SqlDataAdapter($"select * from {selectedTable}", DB.GetConnection()))
                 {
-                    SqlCommand command = new SqlCommand(
-    "INSERT INTO Склад (ID_Запчасти, Количество, Цена) " +
-    "VALUES (@ID_Запчасти, @Количество, @Цена)", db.GetConnection());
-
-                    command.Parameters.Add("@ID_Запчасти", SqlDbType.Int).Value = Convert.ToInt32(skladZapchast.Text);
-                    command.Parameters.Add("@Количество", SqlDbType.Int).Value = Convert.ToInt32(skladCount.Text);
-                    command.Parameters.Add("@Цена", SqlDbType.Int).Value = Convert.ToInt32(skladCost.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    SqlCommandBuilder commandBuilder = new SqlCommandBuilder(adapter);
+                    adapter.Update(dataTable);
                 }
-                if (selectedTable == "Клиенты")
-                {
-                    SqlCommand command = new SqlCommand(
-     "INSERT INTO Клиенты (Фамилия, Имя, Отчество, Телефон, Email, Логин, Пароль) " +
-     "VALUES (@Фамилия, @Имя, @Отчество, @Телефон, @Email, @Логин, @Пароль)", db.GetConnection());
-
-                    command.Parameters.Add("@Фамилия", SqlDbType.NVarChar).Value = Convert.ToString(klientLastName.Text);
-                    command.Parameters.Add("@Имя", SqlDbType.NVarChar).Value = Convert.ToString(klientName.Text);
-                    command.Parameters.Add("@Отчество", SqlDbType.NVarChar).Value = Convert.ToString(klientFirstName.Text);
-                    command.Parameters.Add("@Телефон", SqlDbType.NVarChar).Value = Convert.ToString(klientPhone.Text);
-                    command.Parameters.Add("@Email", SqlDbType.NVarChar).Value = Convert.ToString(klientEmail.Text);
-                    command.Parameters.Add("@Логин", SqlDbType.NVarChar).Value = Convert.ToString(klientLogin.Text);
-                    command.Parameters.Add("@Пароль", SqlDbType.NVarChar).Value = Convert.ToString(klientPassword.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Заказы")
-                {
-                    SqlCommand command = new SqlCommand(
-    "INSERT INTO Заказы (ID_Запчасти, ID_Клиента, ID_Сотрудника, Сумма) " +
-    "VALUES (@ID_Запчасти, @ID_Клиента, @ID_Сотрудника, @Сумма)", db.GetConnection());
-
-                    command.Parameters.Add("@ID_Запчасти", SqlDbType.Int).Value = Convert.ToInt32(zakazZapchast.Text);
-                    command.Parameters.Add("@ID_Клиента", SqlDbType.Int).Value = Convert.ToInt32(zakazKlient.Text);
-                    command.Parameters.Add("@ID_Сотрудника", SqlDbType.Int).Value = Convert.ToInt32(zakazEmp.Text);
-                    command.Parameters.Add("@Сумма", SqlDbType.Int).Value = Convert.ToInt32(zakazCost.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Запчасти")
-                {
-                    SqlCommand command = new SqlCommand(
-    "INSERT INTO Запчасти (Название) " +
-    "VALUES (@Название)", db.GetConnection());
-
-                    command.Parameters.Add("@Название", SqlDbType.NVarChar).Value = Convert.ToString(zapchastiName.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                RefreshTable();
+                MessageBox.Show("Изменения сохранены", "Сохранение изменений", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                dataTable.Dispose();
+                ChangeIsChange(false);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.ToString(), "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                var message = ex.Message;
+                if (message.Contains("UNIQUE KEY"))
+                {
+                    MessageBox.Show("Пользователь с таким логином уже существует", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    MessageBox.Show(ex.ToString(), "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return;
+            }
+            finally
+            {
+                DB.CloseConnection();
             }
         }
-        private void UpdateBtn_Click(object sender, EventArgs e)
+        private bool SaveButtonConfirm()
         {
-            try
+            var dialogResult = MessageBox.Show("Подтвердить изменения?", "Сохранение Изменений", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (dialogResult == DialogResult.No)
             {
-                if (selectedTable == "Сотрудники")
-                {
-                    SqlCommand command = new SqlCommand($"UPDATE Сотрудники SET Фамилия=@Фамилия, Имя=@Имя, Отчество=@Отчество, Телефон=@Телефон, Зарплата=@Зарплата,Должность=@Должность, Email=@Почта, Логин=@Логин, Пароль=@Пароль WHERE {idColumnName} = {selectedRowIndex.ToString()}", db.GetConnection());
-
-                    command.Parameters.Add("@Фамилия", SqlDbType.NVarChar).Value = Convert.ToString(empLastName.Text);
-                    command.Parameters.Add("@Имя", SqlDbType.NVarChar).Value = Convert.ToString(empName.Text);
-                    command.Parameters.Add("@Отчество", SqlDbType.NVarChar).Value = Convert.ToString(empFirstName.Text);
-                    command.Parameters.Add("@Телефон", SqlDbType.NVarChar).Value = Convert.ToString(empPhone.Text);
-                    command.Parameters.Add("@Зарплата", SqlDbType.Int).Value = Convert.ToInt32(empSalary.Text);
-                    command.Parameters.Add("@Должность", SqlDbType.NVarChar).Value = Convert.ToString(empDolj.Text);
-                    command.Parameters.Add("@Почта", SqlDbType.NVarChar).Value = Convert.ToString(empEmail.Text);
-                    command.Parameters.Add("@Логин", SqlDbType.NVarChar).Value = Convert.ToString(empLog.Text);
-                    command.Parameters.Add("@Пароль", SqlDbType.NVarChar).Value = Convert.ToString(empPass.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Склад")
-                {
-                    SqlCommand command = new SqlCommand($"Update Склад Set ID_Запчасти=@ID_Запчасти, Количество=@Количество, Цена=@Цена WHERE {idColumnName} = {selectedRowIndex.ToString()} ", db.GetConnection());
-
-                    command.Parameters.Add("@ID_Запчасти", SqlDbType.Int).Value = Convert.ToInt32(skladZapchast.Text);
-                    command.Parameters.Add("@Количество", SqlDbType.Int).Value = Convert.ToInt32(skladCount.Text);
-                    command.Parameters.Add("@Цена", SqlDbType.Int).Value = Convert.ToInt32(skladCost.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Клиенты")
-                {
-                    SqlCommand command = new SqlCommand($"Update Клиенты Set Фамилия=@Фамилия,Имя=@Имя,Отчество=@Отчество,Телефон=@Телефон , Email=@Email,Логин =@Логин, Пароль=@Пароль  WHERE {idColumnName} = {selectedRowIndex.ToString()} ", db.GetConnection());
-
-                    command.Parameters.Add("@Фамилия", SqlDbType.NVarChar).Value = Convert.ToString(klientLastName.Text);
-                    command.Parameters.Add("@Имя", SqlDbType.NVarChar).Value = Convert.ToString(klientName.Text);
-                    command.Parameters.Add("@Отчество", SqlDbType.NVarChar).Value = Convert.ToString(klientFirstName.Text);
-                    command.Parameters.Add("@Телефон", SqlDbType.NVarChar).Value = Convert.ToString(klientPhone.Text);
-                    command.Parameters.Add("@Email", SqlDbType.NVarChar).Value = Convert.ToString(klientEmail.Text);
-                    command.Parameters.Add("@Логин", SqlDbType.NVarChar).Value = Convert.ToString(klientLogin.Text);
-                    command.Parameters.Add("@Пароль", SqlDbType.NVarChar).Value = Convert.ToString(klientPassword.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Заказы")
-                {
-                    SqlCommand command = new SqlCommand($"Update Заказы Set ID_Запчасти=@ID_Запчасти, ID_Клиента=@ID_Клиента, ID_Сотрудника=@ID_Сотрудника, Сумма=@Сумма  WHERE {idColumnName} = {selectedRowIndex.ToString()} ", db.GetConnection());
-
-                    command.Parameters.Add("@ID_Запчасти", SqlDbType.Int).Value = Convert.ToInt32(zakazZapchast.Text);
-                    command.Parameters.Add("@ID_Клиента", SqlDbType.Int).Value = Convert.ToInt32(zakazKlient.Text);
-                    command.Parameters.Add("@ID_Сотрудника", SqlDbType.Int).Value = Convert.ToInt32(zakazEmp.Text);
-                    command.Parameters.Add("@Сумма", SqlDbType.Int).Value = Convert.ToInt32(zakazCost.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                if (selectedTable == "Запчасти")
-                {
-                    SqlCommand command = new SqlCommand($"Update Запчасти Set Название =@Название WHERE {idColumnName} = {selectedRowIndex.ToString()}  ", db.GetConnection());
-
-                    command.Parameters.Add("@Название", SqlDbType.NVarChar).Value = Convert.ToString(zapchastiName.Text);
-                    db.OpenConnection();
-                    SqlDataReader sqlReader = command.ExecuteReader();
-                    db.CloseConnection();
-                    MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                RefreshTable();
+                return false;
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.ToString(), "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            savaChangesBtn.Enabled = false;
+            cancelChangesBtn.Enabled = false;
+            return true;
         }
-        private void DeleteBtn_Click(object sender, EventArgs e)
+        private void deleteRow_Btn_Click(object sender, EventArgs e)
         {
-            try
+
+            ConfirmDeleteRow();
+        }
+        private void ConfirmDeleteRow()
+        {
+            if (!string.IsNullOrEmpty(selectedTable))
             {
-                SqlCommand command = new SqlCommand($"Delete From {selectedTable} Where {idColumnName} = @id", db.GetConnection());
-                command.Parameters.Add("@id", SqlDbType.Int).Value = Convert.ToInt32(DeleteBox.Text); 
-                db.OpenConnection();
-                SqlDataReader sqlReader = command.ExecuteReader();
-                db.CloseConnection();
-                MessageBox.Show("Данные обновлены", "Обновление данных", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                RefreshTable();
+                if (!dataGridView1.CurrentRow.IsNewRow)
+                {
+                    var rowIndex = dataGridView1.CurrentRow.Index;
+                    var result = MessageBox.Show($"Удалить строку {rowIndex + 1}?", "Удаление строки", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (result == DialogResult.Yes)
+                    {
+                        dataGridView1.Rows.RemoveAt(rowIndex);
+                        ChangeIsChange(true);
+                    }
+                    else
+                    {
+
+                    }
+                }
             }
-            catch (Exception ex)
+            else
             {
-                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show($"Выберите таблицу", "Удаление строки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
 
         }
-        private void RefreshTable()
-        {
-            SqlCommand command = new SqlCommand($"Select * From {selectedTable}", db.GetConnection());
-            adapter.SelectCommand = command;
-            dtable.Rows.Clear();
-            dtable.Columns.Clear();
-            adapter.Fill(dtable);
-            db.OpenConnection();
-            this.dataGridView1.DataSource = dtable;
-            db.CloseConnection();
-        }
-        private void dataGridView1_CellClick(object sender, DataGridViewCellEventArgs e)
-        {
-            try
-            {
-                selectedRowIndex = Convert.ToInt32(dataGridView1.CurrentRow.Cells[0].Value);
-                SetValuesInTextBoxes();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка cell", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
 
-        }
         private void filtrationBtn_Click(object sender, EventArgs e)
         {
             try
             {
-                SqlCommand command = new SqlCommand($"Select * From {selectedTable} Where {idColumnName} Between {filterStart.Text} and {filterEnd.Text}", db.GetConnection());
-                adapter.SelectCommand = command;
-                dtable.Rows.Clear();
-                dtable.Columns.Clear();
-                adapter.Update(dtable);
-                adapter.Fill(dtable);
-                db.OpenConnection();
-                this.dataGridView1.DataSource = dtable;
-                db.CloseConnection();
+                if (string.IsNullOrEmpty(selectedTable))
+                {
+                    MessageBox.Show("Выберите таблицу", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                using (SqlCommand command = new SqlCommand($"Select * From {selectedTable} Where {idColumnName} Between {filterStart.Text} and {filterEnd.Text}", DB.GetConnection()))
+                {
+                    DB.OpenConnection();
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        using (System.Data.DataTable dtable = new System.Data.DataTable())
+                        {
+                            dtable.Load(reader);
+                            
+                            this.dataGridView1.DataSource = dtable;
+                            DB.CloseConnection();
+                        }
+                    }
+
+                }
             }
             catch (Exception ex)
             {
@@ -311,106 +226,30 @@ namespace Avtozapchasti
                 updateDeletePanel.Visible = true;
             }
         }
-        private void tabControl1_Selecting(object sender, TabControlCancelEventArgs e)
+        private void CancelChanges_Btn_Click(object sender, EventArgs e)
         {
-            if (!allowTabChange)
+            if (ConfirmCancelButton())
             {
-                e.Cancel = true;
+                Undo();
+                ChangeIsChange(false);
             }
         }
-        private void RefreshTableBtn_Click(object sender, EventArgs e)
+        private void Undo()
         {
-            RefreshTable();
+            dataGridView1.CancelEdit();
+            cancelChangesBtn.Enabled = false;
+            savaChangesBtn.Enabled = false;
+            dataGridView1.Columns.Clear();
+            dataGridView1.DataSource = _dataTableCopy.Copy();
         }
-        private void ChangeTabPage()
+        private bool ConfirmCancelButton()
         {
-            allowTabChange = true;
-            switch (selectedTable)
+            var dialogResult = MessageBox.Show("Отменить изменения?", "Сброс Изменений", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (dialogResult == DialogResult.No)
             {
-                case "Сотрудники":
-                    tabControl1.SelectedTab = tabControl1.TabPages["empPage"];
-                    break;
-                case "Склад":
-                    tabControl1.SelectedTab = tabControl1.TabPages["skladPage"];
-                    break;
-                case "Клиенты":
-                    tabControl1.SelectedTab = tabControl1.TabPages["klientsPage"];
-                    break;
-                case "Заказы":
-                    tabControl1.SelectedTab = tabControl1.TabPages["zakaziPage"];
-                    break;
-                case "Запчасти":
-                    tabControl1.SelectedTab = tabControl1.TabPages["zapchastiPage"];
-                    break;
+                return false;
             }
-            allowTabChange = false;
-        }
-        private void SetValuesInTextBoxes()
-        {
-            GetRowByID(selectedRowIndex.ToString(), selectedTable);
-            switch (selectedTable)
-            {
-                case "Сотрудники":
-                    empLastName.Text = rowList[1];
-                    empName.Text = rowList[2];
-                    empFirstName.Text = rowList[3];
-                    empPhone.Text = rowList[4];
-                    empSalary.Text = rowList[5];
-                    empDolj.Text = rowList[6];
-                    empEmail.Text = rowList[7];
-                    empLog.Text = rowList[8];
-                    empPass.Text = rowList[9];
-                    break;
-                case "Склад":
-                    skladZapchast.Text = rowList[1];
-                    skladCount.Text = rowList[2];
-                    skladCost.Text = rowList[3];
-                    break;
-                case "Заказы":
-                    zakazZapchast.Text = rowList[1];
-                    zakazKlient.Text = rowList[2];
-                    zakazEmp.Text = rowList[3];
-                    zakazCost.Text = rowList[4];
-                    break;
-                case "Клиенты":
-                    klientLastName.Text = rowList[1];
-                    klientName.Text = rowList[2];
-                    klientFirstName.Text = rowList[3];
-                    klientPhone.Text = rowList[4];
-                    klientEmail.Text = rowList[5];
-                    klientLogin.Text = rowList[6];
-                    klientPassword.Text = rowList[7];
-                    break;
-                case "Запчасти":
-                    zapchastiName.Text = rowList[1];
-                    break;
-            }
-            DeleteBox.Text = selectedRowIndex.ToString();
-        }
-        private void GetRowByID(string rowId, string selectedTable)
-        {
-
-            try
-            {
-                SqlDataAdapter adapter = new SqlDataAdapter();
-                System.Data.DataTable dtable = new System.Data.DataTable();
-                SqlCommand command = new SqlCommand($"Select * From {selectedTable} Where {idColumnName} = {rowId}", db.GetConnection());
-                adapter.SelectCommand = command;
-                dtable.Rows.Clear();
-                dtable.Columns.Clear();
-                adapter.Fill(dtable);
-                rowList.Clear();
-                for (int i = 0; i < dtable.Columns.Count; i++)
-                {
-                    rowList.Add(dtable.Rows[0][i].ToString());
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка list", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-
-
+            return true;
         }
         private void SaveDocument(DataGridView DGV, string filename)
         {
@@ -497,25 +336,14 @@ namespace Avtozapchasti
         {
             if (Searchbox.Text != "")
             {
-                for (int i = 0; i < dataGridView1.ColumnCount; i++)
+                if (selectedTable != null)
                 {
-                    for (int j = 0; j < dataGridView1.RowCount - 1; j++)
-                    {
-                        dataGridView1[i, j].Style.BackColor = Color.White;
-                        dataGridView1[i, j].Style.ForeColor = Color.Black;
-                    }
+                    Search();
                 }
-
-                for (int i = 0; i < dataGridView1.ColumnCount; i++)
+                else
                 {
-                    for (int j = 0; j < dataGridView1.RowCount - 1; j++)
-                    {
-                        if (dataGridView1[i, j].Value.ToString().IndexOf(Searchbox.Text) != -1)
-                        {
-                            dataGridView1[i, j].Style.BackColor = Color.White;
-                            dataGridView1[i, j].Style.ForeColor = Color.Red;
-                        }
-                    }
+                    MessageBox.Show("Выберите таблицу", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
                 }
             }
             else
@@ -524,10 +352,194 @@ namespace Avtozapchasti
                 return;
             }
         }
-
-        private void zapchastiPage_Click(object sender, EventArgs e)
+        private void Search()
         {
+            ClearSearchColor();
+            using (System.Data.DataTable dataTable = dataGridView1.DataSource as System.Data.DataTable)
+            {
+                if (!string.IsNullOrEmpty(Searchbox.Text))
+                {
+                    for (int row = 0; row < dataTable.Rows.Count; row++)
+                    {
+                        for (int column = 0; column < dataTable.Columns.Count; column++)
+                        {
+                            var value = dataTable.Rows[row][column];
+                            if (value != null)
+                            {
+                                if (value.ToString().ToLower().Contains(Searchbox.Text.ToLower()))
+                                {
+                                    dataGridView1[column, row].Style.ForeColor = Color.FromArgb(63, 148, 50);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        private void ClearSearchColor()
+        {
+            foreach (DataGridViewRow row in dataGridView1.Rows)
+            {
+                foreach (DataGridViewCell cell in row.Cells)
+                {
+                    if (cell.Style.ForeColor == Color.FromArgb(63, 148, 50))
+                    {
+                        cell.Style.ForeColor = Color.Black;
+                    }
+                }
+            }
+        }
+        private void addRowBtn_Click(object sender, EventArgs e)
+        {
+            var newRowIndex = dataGridView1.RowCount - 1;
+            dataGridView1.CurrentCell = dataGridView1.Rows[newRowIndex].Cells[1];
+            dataGridView1.BeginEdit(true);
+            ScrollToNewRow();
+        }
+        private void ScrollToNewRow()
+        {
+            dataGridView1.FirstDisplayedScrollingRowIndex = dataGridView1.RowCount - 1;
+            dataGridView1.FirstDisplayedScrollingColumnIndex = 0;
+        }
 
+        private void dataGridView1_CellBeginEdit(object sender, DataGridViewCellCancelEventArgs e)
+        {
+            isBeginEditCell = true;
+        }
+
+        private void dataGridView1_CellValueChanged(object sender, DataGridViewCellEventArgs e)
+        {
+            if (isBeginEditCell)
+            {
+                ChangeIsChange(true);
+                isBeginEditCell = false;
+            }
+        }
+
+        private void dataGridView1_DataError(object sender, DataGridViewDataErrorEventArgs e)
+        {
+            var row = e.RowIndex + 1;
+            var columnName = dataGridView1.CurrentCell.OwningColumn.HeaderText;
+            var ex = e.Exception;
+            var result = MessageBox.Show($"Строка {row},Столбец {columnName} : {ex.Message} \nОтменить изменения?", "Ошибка", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+            if (result == DialogResult.Yes)
+            {
+                Undo();
+            }
+            else
+            {
+                e.Cancel = true;
+            }
+        }
+        private void StyleDGV(DataGridView dgv)
+        {
+            dgv.EnableHeadersVisualStyles = false;
+            dgv.BackgroundColor = Color.White;
+            dgv.GridColor = Color.FromArgb(230, 233, 238);
+            dgv.BorderStyle = BorderStyle.None;
+            dgv.CellBorderStyle = DataGridViewCellBorderStyle.Single;
+
+            // Шрифты
+            System.Drawing.Font headerFont = new System.Drawing.Font("Segoe UI", 11.5f, FontStyle.Bold);
+            System.Drawing.Font cellFont = new System.Drawing.Font("Segoe UI", 11f);
+
+            // Заголовки — тёмно-серый фон, белый текст
+            dgv.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(44, 52, 59);
+            dgv.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            dgv.ColumnHeadersDefaultCellStyle.Font = headerFont;
+            dgv.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            dgv.ColumnHeadersHeight = 44;
+
+            // Ячейки — белый фон, тёмно-серый текст
+            dgv.DefaultCellStyle.BackColor = Color.White;
+            dgv.DefaultCellStyle.ForeColor = Color.FromArgb(33, 37, 41);
+            dgv.DefaultCellStyle.Font = cellFont;
+            dgv.DefaultCellStyle.SelectionBackColor = Color.FromArgb(0, 122, 204);
+            dgv.DefaultCellStyle.SelectionForeColor = Color.White;
+            dgv.DefaultCellStyle.Padding = new Padding(8, 6, 8, 6);
+
+            // Чётные строки — светло-серые
+            dgv.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 249, 250);
+
+            dgv.RowTemplate.Height = 42;
+            dgv.RowHeadersWidth = 28;
+        }
+        private void ExitButton_Click(object sender, EventArgs e)
+        {
+            Authorization autorization = new Authorization();
+            autorization.Show();
+            this.Hide();
+        }
+
+        private void ShowTables_Load(object sender, EventArgs e)
+        {
+            StyleDGV(dataGridView1);
+        }
+
+        private void filter_Btn_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(selectedTable))
+            {
+                MessageBox.Show("Выберите таблицу", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            RefreshTable();
+        }
+        private void RefreshTable()
+        {
+            try
+            {
+                using (SqlCommand command = new SqlCommand($"Select * From {selectedTable}", DB.GetConnection()))
+                {
+                    DB.OpenConnection();
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        using (System.Data.DataTable dtable = new System.Data.DataTable())
+                        {
+                            dtable.Load(reader);
+
+                            this.dataGridView1.DataSource = dtable;
+
+                        }
+
+                    }
+
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                DB.CloseConnection();
+            }
+
+        }
+
+        private void печатьToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(selectedTable))
+            {
+                MessageBox.Show("Выберите таблицу", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            PrintDataGrid();
+        }
+        private void PrintDataGrid()
+        {
+            printPreviewDialog1.Document = printDocument1;
+            int height = dataGridView1.Height;
+            dataGridView1.Height = dataGridView1.RowCount * dataGridView1.RowTemplate.Height * 2;
+            bmp = new Bitmap(dataGridView1.Width, dataGridView1.Height);
+            dataGridView1.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, dataGridView1.Width, dataGridView1.Height));
+            dataGridView1.Height = height;
+            printPreviewDialog1.ShowDialog();
+
+        }
+        private void printDocument1_PrintPage(object sender, System.Drawing.Printing.PrintPageEventArgs e)
+        {
+            e.Graphics.DrawImage(bmp, 0, 0);
         }
     }
 }
