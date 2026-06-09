@@ -49,7 +49,103 @@ namespace Avtozapchasti
             }
 
         }
+        private void SwitchTable(string tableName)
+        {
+            switch (tableName)
+            {
+                case "Склад":
+                    CreateForeignComboColumnInSklad();
+                    break;
+                case "Заказы":
+                    CreateForeignComboColumnsInOrders();
+                    break;
+            }
+        }
+        private void CreateForeignComboColumnInSklad()
+        {
+            if (dataGridView1.Columns.Contains("Запчасть"))
+            {
+                dataGridView1.Columns.Remove("Запчасть");
+            }
+            DataGridViewComboBoxColumn productNameCombo = new DataGridViewComboBoxColumn();
+            productNameCombo.HeaderText = "Запчасть";
+            productNameCombo.Name = "Запчасть";
+            productNameCombo.DataSource = GetDataTableFromDB("ID_Запчасти,Название", "Запчасти");
+            productNameCombo.DisplayMember = "Название";
+            productNameCombo.ValueMember = "ID_Запчасти";
+            productNameCombo.DataPropertyName = "ID_Запчасти";
+            productNameCombo.MinimumWidth = 200;
+            dataGridView1.Columns.Add(productNameCombo);
+            dataGridView1.Columns["ID_Запчасти"].Visible = false;
+        }
+        private void CreateForeignComboColumnsInOrders()
+        {
+            if (dataGridView1.Columns.Contains("Запчасть"))
+            {
+                dataGridView1.Columns.Remove("Запчасть");
+            }
+            DataGridViewComboBoxColumn productNameCombo = new DataGridViewComboBoxColumn();
+            productNameCombo.HeaderText = "Запчасть";
+            productNameCombo.Name = "Запчасть";
+            productNameCombo.DataSource = GetDataTableFromDB("ID_Запчасти,Название", "Запчасти");
+            productNameCombo.DisplayMember = "Название";
+            productNameCombo.ValueMember = "ID_Запчасти";
+            productNameCombo.DataPropertyName = "ID_Запчасти";
+            productNameCombo.MinimumWidth = 200;
+            dataGridView1.Columns.Add(productNameCombo);
+            dataGridView1.Columns["ID_Запчасти"].Visible = false;
 
+            if (dataGridView1.Columns.Contains("Клиент"))
+            {
+                dataGridView1.Columns.Remove("Клиент");
+            }
+            DataGridViewComboBoxColumn clientNameCombo = new DataGridViewComboBoxColumn();
+            clientNameCombo.HeaderText = "Клиент";
+            clientNameCombo.Name = "Клиент";
+            clientNameCombo.DataSource = GetDataTableFromDB("ID_Клиента,Фамилия+' '+Имя+' '+Отчество Клиент", "Клиенты");
+            clientNameCombo.DisplayMember = "Клиент";
+            clientNameCombo.ValueMember = "ID_Клиента";
+            clientNameCombo.DataPropertyName = "ID_Клиента";
+            clientNameCombo.MinimumWidth = 200;
+            dataGridView1.Columns.Add(clientNameCombo);
+            dataGridView1.Columns["ID_Клиента"].Visible = false;
+
+            if (dataGridView1.Columns.Contains("Сотрудник"))
+            {
+                dataGridView1.Columns.Remove("Сотрудник");
+            }
+            DataGridViewComboBoxColumn employerNameCombo = new DataGridViewComboBoxColumn();
+            employerNameCombo.HeaderText = "Сотрудник";
+            employerNameCombo.Name = "Сотрудник";
+            employerNameCombo.DataSource = GetDataTableFromDB("ID_Сотрудника,Фамилия+' '+Имя+' '+Отчество Сотрудник", "Сотрудники");
+            employerNameCombo.DisplayMember = "Сотрудник";
+            employerNameCombo.ValueMember = "ID_Сотрудника";
+            employerNameCombo.DataPropertyName = "ID_Сотрудника";
+            employerNameCombo.MinimumWidth = 200;
+            dataGridView1.Columns.Add(employerNameCombo);
+            dataGridView1.Columns["ID_Сотрудника"].Visible = false;
+        }
+        private System.Data.DataTable GetDataTableFromDB(string columnNames, string tableName, string optionalCondition = "")
+        {
+            try
+            {
+                DB.OpenConnection();
+                System.Data.DataTable dt = new System.Data.DataTable();
+                using (SqlCommand cmd = new SqlCommand($"Select {columnNames} From {tableName} {optionalCondition}", DB.GetConnection()))
+                {
+                    using (SqlDataReader reader = cmd.ExecuteReader())
+                    {
+                        dt.Load(reader);
+                    }
+                }
+                return dt;
+            }
+            finally
+            {
+                DB.CloseConnection();
+            }
+
+        }
         private void ShowSelectedTable(object sender, EventArgs e)
         {
             var clickedTable = (ToolStripMenuItem)sender;
@@ -65,6 +161,7 @@ namespace Avtozapchasti
                         CopyDataTable(dtable);
                         this.dataGridView1.DataSource = dtable;
                         idColumnName = dataGridView1.Columns[0].Name;
+                        SwitchTable(selectedTable);
                     }
 
                 }
@@ -231,6 +328,7 @@ namespace Avtozapchasti
             if (ConfirmCancelButton())
             {
                 Undo();
+                SwitchTable(selectedTable);
                 ChangeIsChange(false);
             }
         }
